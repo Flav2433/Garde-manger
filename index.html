@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="fr"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Garde-manger</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<meta name="theme-color" content="#1f6f78">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Garde-manger">
+<style>
+:root{--bg:#eef2f1;--card:#fff;--ink:#17262b;--mute:#5d7076;--teal:#1f6f78;--saf:#e8a317;--red:#c8452e;--line:#d5dede}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:env(safe-area-inset-top) 0 calc(88px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;background:var(--teal);color:#fff;padding:14px 16px 0;z-index:5}
+h1{margin:0 0 10px;font-size:22px;letter-spacing:-.3px}
+nav{display:flex;gap:4px}
+nav button{flex:1;background:none;border:0;color:#cfe6e8;font:600 15px inherit;padding:10px;border-bottom:3px solid transparent}
+nav button.on{color:#fff;border-color:var(--saf)}
+main{padding:12px 14px;max-width:640px;margin:auto}
+.row{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:10px;padding:10px 12px;margin-bottom:8px;border-left:5px solid var(--line)}
+.row.warn{border-color:var(--saf)}.row.bad{border-color:var(--red)}.row.low{border-color:var(--teal)}
+.info{flex:1;min-width:0}.info b{display:block;overflow:hidden;text-overflow:ellipsis}
+.info small{color:var(--mute)}
+.qty{display:flex;align-items:center;gap:8px}
+.qty button,.buy{border:1px solid var(--line);background:#f6f9f9;border-radius:8px;width:40px;height:40px;font-size:20px;color:var(--ink)}
+.buy{width:auto;padding:0 12px;font:600 14px inherit;background:var(--teal);color:#fff;border:0}
+.qty b{min-width:24px;text-align:center}
+.empty{color:var(--mute);text-align:center;padding:40px 20px}
+.bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:10px;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
+.bar button{flex:1;height:48px;border-radius:12px;border:0;font:600 16px inherit}
+.p{background:var(--teal);color:#fff}.s{background:#fff;color:var(--ink);border:1px solid var(--line)!important}
+dialog{border:0;border-radius:14px;padding:18px;width:min(92vw,420px)}
+dialog::backdrop{background:#0008}
+label{display:block;font-size:13px;color:var(--mute);margin:10px 0 3px}
+input{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font:16px inherit}
+.acts{display:flex;gap:8px;margin-top:16px}.acts button{flex:1;height:44px;border-radius:10px;border:1px solid var(--line);background:#fff;font:600 15px inherit}
+.acts .p{border:0;background:var(--teal);color:#fff}.acts .d{color:var(--red)}
+#scan{position:fixed;inset:0;background:#000;display:none;flex-direction:column;z-index:20}
+#scan.on{display:flex}#reader{flex:1}
+#scan button{margin:12px;height:48px;border-radius:12px;border:0;font:600 16px inherit}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:20px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:30;max-width:90vw}
+#toast.on{opacity:1}
+</style></head><body>
+<header><h1>Garde-manger</h1><nav><button id="t1" class="on">Stock</button><button id="t2">Courses</button></nav></header>
+<main id="list"></main>
+<div class="bar"><button class="s" id="add">Ajouter à la main</button><button class="p" id="sc">Scanner</button></div>
+<dialog id="dlg">
+<label>Produit</label><input id="n">
+<label>Quantité</label><input id="q" type="number" inputmode="numeric" min="0">
+<label>Ajouter aux courses quand il en reste</label><input id="m" type="number" inputmode="numeric" min="0">
+<label>Date de péremption (facultatif)</label><input id="e" type="date">
+<div class="acts"><button id="x">Annuler</button><button class="d" id="del">Supprimer</button><button class="p" id="ok">Enregistrer</button></div>
+</dialog>
+<div id="scan"><div id="reader"></div><button id="stop">Fermer</button></div>
+<div id="toast"></div>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getDatabase,ref,onValue,set,remove,push} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+const app=initializeApp({apiKey:"AIzaSyDpnUp09RVYaVgi5GcHyrMHM4MAkY8YlTs",authDomain:"garde-manger-tulipe.firebaseapp.com",databaseURL:"https://garde-manger-tulipe-default-rtdb.europe-west1.firebasedatabase.app",projectId:"garde-manger-tulipe",storageBucket:"garde-manger-tulipe.firebasestorage.app",messagingSenderId:"382193167270",appId:"1:382193167270:web:13291840a4371da9317d67"});
+const db=getDatabase(app),$=s=>document.querySelector(s);
+let items={},tab=1,cur=null,scanner=null;
+onValue(ref(db,'stock'),s=>{items=s.val()||{};render()});
+const save=(id,o)=>set(ref(db,'stock/'+id),o);
+const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),2200)};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function days(e){return e?Math.round((new Date(e)-new Date(new Date().toISOString().slice(0,10)))/864e5):null}
+function render(){
+  const all=Object.entries(items).map(([id,v])=>({id,...v})).sort((a,b)=>a.name.localeCompare(b.name,'fr'));
+  const list=tab==1?all:all.filter(i=>i.qty<=i.min);
+  if(!list.length){$('#list').innerHTML='<div class="empty">'+(tab==1?'Le stock est vide. Scannez un produit pour commencer.':'Rien à acheter pour le moment.')+'</div>';return}
+  $('#list').innerHTML=list.map(i=>{
+    const d=days(i.exp);let c=i.qty<=i.min?'low':'',n='';
+    if(d!==null){n=d<0?'Périmé depuis '+(-d)+' j':d==0?'Périme aujourd’hui':'Périme dans '+d+' j';if(d<0)c='bad';else if(d<=3)c='warn'}
+    return `<div class="row ${c}"><div class="info" data-e="${i.id}"><b>${esc(i.name)}</b><small>${n||(tab==2?'Il en reste '+i.qty:'')}</small></div>`+
+    (tab==1?`<div class="qty"><button data-a="-" data-id="${i.id}">−</button><b>${i.qty}</b><button data-a="+" data-id="${i.id}">+</button></div>`
+    :`<button class="buy" data-a="buy" data-id="${i.id}">Acheté</button>`)+`</div>`}).join('');
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-a]'),r=e.target.closest('[data-e]');
+  if(b){const i=items[b.dataset.id],a=b.dataset.a;let q=i.qty;
+    if(a=='+')q++;else if(a=='-')q=Math.max(0,q-1);else{const n=parseInt(prompt('Quantité achetée ?','1'),10);if(!n)return;q+=n}
+    save(b.dataset.id,{...i,qty:q});return}
+  if(r)edit(r.dataset.e)});
+$('#t1').onclick=()=>{tab=1;$('#t1').className='on';$('#t2').className='';render()};
+$('#t2').onclick=()=>{tab=2;$('#t2').className='on';$('#t1').className='';render()};
+function edit(id,pre){cur=id;const i=pre||items[id]||{name:'',qty:1,min:1,exp:''};
+  $('#n').value=i.name;$('#q').value=i.qty;$('#m').value=i.min;$('#e').value=i.exp||'';
+  $('#del').style.display=items[id]?'':'none';$('#dlg').showModal()}
+$('#add').onclick=()=>edit(null);
+$('#x').onclick=()=>$('#dlg').close();
+$('#del').onclick=()=>{if(confirm('Supprimer ce produit ?')){remove(ref(db,'stock/'+cur));$('#dlg').close()}};
+$('#ok').onclick=()=>{const name=$('#n').value.trim();if(!name){toast('Indiquez un nom de produit');return}
+  const id=cur||push(ref(db,'stock')).key;
+  save(id,{name,qty:+$('#q').value||0,min:+$('#m').value||0,exp:$('#e').value||''});$('#dlg').close()};
+$('#sc').onclick=async()=>{
+  $('#scan').classList.add('on');scanner=new Html5Qrcode('reader');
+  try{await scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:260,height:150}},onCode)}
+  catch(e){closeScan();toast('Caméra inaccessible : autorisez-la dans les réglages')}};
+async function closeScan(){try{await scanner.stop()}catch(e){}$('#scan').classList.remove('on')}
+$('#stop').onclick=closeScan;
+async function onCode(code){
+  await closeScan();
+  if(items[code]){save(code,{...items[code],qty:items[code].qty+1});toast(items[code].name+' : +1');return}
+  toast('Recherche du produit…');let name='';
+  try{const r=await(await fetch('https://world.openfoodfacts.org/api/v2/product/'+code+'.json?fields=product_name,brands')).json();
+    if(r.product&&r.product.product_name)name=r.product.product_name+(r.product.brands?' – '+r.product.brands.split(',')[0]:'')}catch(e){}
+  if(!name)toast('Produit inconnu : saisissez son nom');
+  edit(code,{name,qty:1,min:1,exp:''});cur=code}
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
